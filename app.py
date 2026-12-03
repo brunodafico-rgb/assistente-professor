@@ -1,5 +1,4 @@
 """Servidor web do Assistente do Professor."""
-import base64
 import os
 import secrets
 from pathlib import Path
@@ -17,19 +16,11 @@ SENHA = os.environ.get("APP_SENHA", "")
 
 @app.middleware("http")
 async def exigir_senha(request: Request, call_next):
-    """Se APP_SENHA estiver definida, pede usuário/senha no navegador (qualquer usuário)."""
-    if SENHA and request.url.path != "/saude":
-        auth = request.headers.get("authorization", "")
-        ok = False
-        if auth.startswith("Basic "):
-            try:
-                _, _, senha = base64.b64decode(auth[6:]).decode().partition(":")
-                ok = secrets.compare_digest(senha.encode(), SENHA.encode())
-            except Exception:
-                ok = False
-        if not ok:
-            return Response("Senha necessária.", status_code=401,
-                            headers={"WWW-Authenticate": 'Basic realm="Assistente do Professor"'})
+    """Se APP_SENHA estiver definida, as rotas /api/ exigem o cabeçalho X-Senha correto."""
+    if SENHA and request.url.path.startswith("/api/"):
+        enviada = request.headers.get("x-senha", "")
+        if not secrets.compare_digest(enviada.encode(), SENHA.encode()):
+            return JSONResponse(status_code=401, content={"detail": "Senha incorreta."})
     return await call_next(request)
 
 

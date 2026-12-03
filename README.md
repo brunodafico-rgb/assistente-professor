@@ -1,3 +1,13 @@
+---
+title: Assistente do Professor
+emoji: 📚
+colorFrom: green
+colorTo: blue
+sdk: docker
+app_port: 7860
+pinned: false
+---
+
 # Assistente do Professor
 
 Aplicativo web para professores do Ensino Fundamental. Você envia fotos das páginas
@@ -39,6 +49,17 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 
 Abra http://localhost:8000. No celular, conectado na mesma rede Wi-Fi, use
 `http://IP-DO-COMPUTADOR:8000`.
+
+## Colocar online no Hugging Face Spaces
+
+1. Em huggingface.co, crie um Space com o SDK **Docker** (modelo em branco).
+2. Envie todos os arquivos deste projeto ao Space (**Files → Add file → Upload files**).
+3. Em **Settings → Variables and secrets**, crie dois **Secrets**:
+   - `ANTHROPIC_API_KEY`: a chave da API da Anthropic
+   - `APP_SENHA`: a senha que os professores vão digitar para usar o app
+4. Aguarde a instalação. O app fica disponível em `https://USUARIO-NOME-DO-SPACE.hf.space`.
+
+Sem `APP_SENHA`, qualquer pessoa com o endereço pode usar o app e gastar seus créditos.
 
 ## Arquivos
 

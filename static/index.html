@@ -151,6 +151,20 @@ let fotos = [];
 let modo = "plano";
 let atual = null; // { modo, dados, extras }
 
+// ---------- senha de acesso ----------
+const CHAVE_SENHA = "assistente-professor-senha";
+async function api(url, opcoes = {}) {
+  for (let tentativa = 0; tentativa < 3; tentativa++) {
+    const headers = { ...(opcoes.headers || {}), "X-Senha": localStorage.getItem(CHAVE_SENHA) || "" };
+    const r = await fetch(url, { ...opcoes, headers });
+    if (r.status !== 401) return r;
+    const s = prompt(tentativa ? "Senha incorreta. Digite a senha de acesso:" : "Digite a senha de acesso ao app:");
+    if (s === null) break;
+    localStorage.setItem(CHAVE_SENHA, s);
+  }
+  throw new Error("É preciso a senha correta para usar o app.");
+}
+
 // ---------- fotos ----------
 const soltar = $("#soltar"), entrada = $("#arquivos");
 soltar.onclick = () => entrada.click();
@@ -213,7 +227,7 @@ $("#gerar").onclick = async () => {
   const botao = $("#gerar"); botao.disabled = true;
   msg.innerHTML = `<div class="carregando"><div class="roda"></div>Lendo as páginas e preparando o material…<br><small>Isso pode levar de 30 segundos a 2 minutos.</small></div>`;
   try {
-    const r = await fetch("/api/" + modo, { method: "POST", body: fd });
+    const r = await api("api/" + modo, { method: "POST", body: fd });
     const j = await r.json();
     if (!r.ok) throw new Error(j.detail || "Erro ao gerar.");
     atual = { modo, dados: j, extras: modo === "prova" ? extrasProva() : null };
@@ -271,7 +285,9 @@ function mostrar({ modo, dados }) {
 async function baixarWord() {
   if (!atual) return;
   const corpo = { dados: atual.dados, ...(atual.extras || {}) };
-  const r = await fetch("/api/word/" + atual.modo, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+  let r;
+  try { r = await api("api/word/" + atual.modo, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) }); }
+  catch (e) { alert(e.message); return; }
   if (!r.ok) { alert("Não foi possível gerar o arquivo Word."); return; }
   const blob = await r.blob();
   const a = document.createElement("a");
