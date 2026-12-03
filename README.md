@@ -50,20 +50,28 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 Abra http://localhost:8000. No celular, conectado na mesma rede Wi-Fi, use
 `http://IP-DO-COMPUTADOR:8000`.
 
-## Colocar online no Hugging Face Spaces
+## Colocar online de graça (Streamlit Community Cloud)
 
-1. Em huggingface.co, crie um Space com o SDK **Docker** (modelo em branco).
-2. Envie todos os arquivos deste projeto ao Space (**Files → Add file → Upload files**).
-3. Em **Settings → Variables and secrets**, crie dois **Secrets**:
-   - `ANTHROPIC_API_KEY`: a chave da API da Anthropic
-   - `APP_SENHA`: a senha que os professores vão digitar para usar o app
-4. Aguarde a instalação. O app fica disponível em `https://USUARIO-NOME-DO-SPACE.hf.space`.
+1. Entre em https://share.streamlit.io com a sua conta do GitHub.
+2. Clique em **Create app** e escolha **Deploy a public app from GitHub**.
+3. Selecione o repositório `assistente-professor`, a branch `main` e o arquivo `streamlit_app.py`.
+4. Em **Advanced settings → Secrets**, cole (com a sua chave e a sua senha):
+
+   ```toml
+   ANTHROPIC_API_KEY = "sua-chave"
+   APP_SENHA = "senha-dos-professores"
+   ```
+
+5. Clique em **Deploy**. O app fica num endereço como `https://assistente-professor.streamlit.app`.
 
 Sem `APP_SENHA`, qualquer pessoa com o endereço pode usar o app e gastar seus créditos.
 
+Para rodar a versão Streamlit no computador: `streamlit run streamlit_app.py`.
+
 ## Arquivos
 
-- `app.py`: servidor web (rotas `/api/plano`, `/api/quadro`, `/api/prova`, `/api/word/{tipo}`)
+- `streamlit_app.py`: versão Streamlit (a usada online)
+- `app.py`: versão alternativa com FastAPI (rotas `/api/plano`, `/api/quadro`, `/api/prova`, `/api/word/{tipo}`)
 - `ia.py`: envio das fotos ao Claude e as instruções pedagógicas
 - `word.py`: geração dos arquivos .docx
 - `static/index.html`: a tela do aplicativo
