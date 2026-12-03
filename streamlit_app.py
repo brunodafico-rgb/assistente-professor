@@ -5,16 +5,22 @@ import string
 
 import streamlit as st
 
-# Os "Secrets" do Streamlit Cloud viram variáveis de ambiente antes de criar o cliente da IA.
+# Os "Secrets" do Streamlit Cloud viram variáveis de ambiente (sempre com o valor mais recente).
 try:
     for chave in ("ANTHROPIC_API_KEY", "APP_SENHA"):
-        if chave in st.secrets and not os.environ.get(chave):
-            os.environ[chave] = str(st.secrets[chave])
+        if chave in st.secrets:
+            os.environ[chave] = str(st.secrets[chave]).strip().strip('"').strip()
 except FileNotFoundError:  # rodando sem secrets.toml
     pass
 
 import ia  # noqa: E402
 import word  # noqa: E402
+
+# Se a chave mudou nos Secrets, recria o cliente da IA sem precisar reiniciar o app.
+_chave = os.environ.get("ANTHROPIC_API_KEY", "")
+if _chave and st.session_state.get("_chave_usada") != _chave:
+    ia.client = ia.anthropic.Anthropic(api_key=_chave)
+    st.session_state._chave_usada = _chave
 
 st.set_page_config(page_title="Assistente do Professor", page_icon="📚", layout="centered")
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -33,8 +39,9 @@ if SENHA and not st.session_state.get("liberado"):
             st.error("Senha incorreta.")
     st.stop()
 
-if not os.environ.get("ANTHROPIC_API_KEY"):
-    st.warning("A chave da API não foi configurada (ANTHROPIC_API_KEY nos Secrets do app).")
+if not _chave.startswith("sk-ant-"):
+    st.warning("A chave da API parece incorreta: ela deve começar com sk-ant-. "
+               "Confira ANTHROPIC_API_KEY em Manage app → Settings → Secrets.")
 
 # ---------------- entrada ----------------
 st.title("📚 Assistente do Professor")
