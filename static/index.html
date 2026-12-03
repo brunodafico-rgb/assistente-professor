@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Assistente do Professor</title>
+<style>
+  :root { --cor:#2f6f4f; --clara:#e8f3ec; --borda:#d6ddd8; --texto:#1f2a24; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--texto); background:#f6f8f6; }
+  header { background:var(--cor); color:#fff; padding:16px 20px; }
+  header h1 { margin:0; font-size:1.35rem; }
+  header p { margin:4px 0 0; opacity:.85; font-size:.9rem; }
+  main { max-width:860px; margin:0 auto; padding:16px; }
+  .cartao { background:#fff; border:1px solid var(--borda); border-radius:12px; padding:16px; margin-bottom:16px; }
+  h2 { font-size:1.05rem; margin:0 0 12px; }
+  label { display:block; font-size:.9rem; margin:10px 0 4px; font-weight:600; }
+  input[type=text], input[type=number], select, textarea { width:100%; padding:10px; border:1px solid var(--borda); border-radius:8px; font:inherit; }
+  textarea { min-height:60px; }
+  .grade { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:0 12px; }
+  .soltar { border:2px dashed var(--cor); border-radius:12px; padding:24px; text-align:center; background:var(--clara); cursor:pointer; }
+  .soltar.ativo { background:#d4eadc; }
+  .miniaturas { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+  .mini { position:relative; width:84px; height:110px; border-radius:6px; overflow:hidden; border:1px solid var(--borda); }
+  .mini img { width:100%; height:100%; object-fit:cover; }
+  .mini button { position:absolute; top:2px; right:2px; border:0; background:#000a; color:#fff; border-radius:50%; width:22px; height:22px; cursor:pointer; }
+  .mini span { position:absolute; bottom:0; left:0; right:0; background:#000a; color:#fff; font-size:.7rem; text-align:center; }
+  .abas { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  .aba { padding:14px 8px; border:2px solid var(--borda); background:#fff; border-radius:10px; cursor:pointer; font:inherit; font-weight:600; }
+  .aba small { display:block; font-weight:400; color:#5a675f; margin-top:2px; }
+  .aba.sel { border-color:var(--cor); background:var(--clara); }
+  .opcoes { display:none; margin-top:12px; }
+  .opcoes.sel { display:block; }
+  .pilulas { display:flex; flex-wrap:wrap; gap:8px; }
+  .pilulas label { font-weight:400; margin:0; padding:8px 12px; border:1px solid var(--borda); border-radius:20px; cursor:pointer; }
+  .pilulas input { margin-right:6px; }
+  .pilulas label:has(input:checked) { background:var(--clara); border-color:var(--cor); }
+  .botao { display:inline-block; padding:12px 20px; border:0; border-radius:10px; background:var(--cor); color:#fff; font:inherit; font-weight:600; cursor:pointer; }
+  .botao:disabled { opacity:.5; cursor:wait; }
+  .botao.sec { background:#fff; color:var(--cor); border:1px solid var(--cor); }
+  .principal { width:100%; margin-top:16px; font-size:1.05rem; }
+  .erro { background:#fdecea; color:#8a1f11; padding:12px; border-radius:8px; margin-top:12px; }
+  .carregando { text-align:center; padding:24px; color:#5a675f; }
+  .roda { width:36px; height:36px; border:4px solid var(--clara); border-top-color:var(--cor); border-radius:50%; margin:0 auto 10px; animation:gira 1s linear infinite; }
+  @keyframes gira { to { transform:rotate(360deg); } }
+  .resultado h3 { margin:16px 0 6px; font-size:1rem; color:var(--cor); }
+  .lousa { background:#22382c; color:#f1f1e6; border-radius:10px; padding:18px 22px; font-family:"Comic Sans MS","Chalkboard SE",cursive; line-height:1.6; border:8px solid #8b5a2b; }
+  .lousa h3 { color:#ffe9a8; }
+  .questao { border-top:1px solid var(--borda); padding:10px 0; }
+  .resposta { color:var(--cor); font-size:.9rem; margin-top:4px; }
+  .barra { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+  .historico li { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 0; border-top:1px solid var(--borda); list-style:none; }
+  .historico ul { padding:0; margin:0; }
+  .aviso { font-size:.8rem; color:#5a675f; margin-top:8px; }
+  @media print { header, .naoimprime { display:none !important; } .cartao { border:0; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>📚 Assistente do Professor</h1>
+  <p>Fotografe o capítulo do livro e gere plano de aula, quadro ou prova em Word.</p>
+</header>
+<main>
+  <section class="cartao naoimprime">
+    <h2>1. Fotos do capítulo</h2>
+    <div class="soltar" id="soltar">
+      <strong>Toque para tirar foto ou escolher imagens</strong><br>
+      <small>ou arraste as fotos aqui · até 20 páginas</small>
+      <input type="file" id="arquivos" accept="image/*" multiple hidden>
+    </div>
+    <div class="miniaturas" id="miniaturas"></div>
+
+    <div class="grade">
+      <div><label for="disciplina">Disciplina</label><input type="text" id="disciplina" placeholder="Ex.: Ciências"></div>
+      <div><label for="ano">Ano / série</label>
+        <select id="ano"><option value="">Selecione</option>
+          <option>1º ano</option><option>2º ano</option><option>3º ano</option><option>4º ano</option><option>5º ano</option>
+          <option>6º ano</option><option>7º ano</option><option>8º ano</option><option>9º ano</option></select></div>
+    </div>
+    <label for="observacoes">Observações (opcional)</label>
+    <textarea id="observacoes" placeholder="Ex.: turma com dificuldade de leitura; focar só nas páginas 2 e 3"></textarea>
+  </section>
+
+  <section class="cartao naoimprime">
+    <h2>2. O que você quer gerar?</h2>
+    <div class="abas">
+      <button class="aba sel" data-modo="plano">📝 Formatação de aula<small>Plano de aula</small></button>
+      <button class="aba" data-modo="quadro">🧑‍🏫 Quadro<small>Material para a lousa</small></button>
+      <button class="aba" data-modo="prova">✅ Prova<small>Arquivo Word</small></button>
+    </div>
+
+    <div class="opcoes sel" id="op-plano">
+      <label for="duracao">Duração da aula</label>
+      <select id="duracao"><option>50 minutos</option><option>45 minutos</option><option>2 aulas de 50 minutos</option><option>1 hora e 30 minutos</option></select>
+    </div>
+
+    <div class="opcoes" id="op-quadro">
+      <p class="aviso">Gera um resumo organizado para escrever na lousa e alguns exercícios para os alunos copiarem.</p>
+    </div>
+
+    <div class="opcoes" id="op-prova">
+      <div class="grade">
+        <div><label for="quantidade">Quantidade de questões</label><input type="number" id="quantidade" min="1" max="40" value="10"></div>
+        <div><label for="valor">Valor total da prova (opcional)</label><input type="text" id="valor" placeholder="Ex.: 10" inputmode="decimal"></div>
+      </div>
+      <label>Nível</label>
+      <div class="pilulas">
+        <label><input type="radio" name="nivel" value="facil">Fácil</label>
+        <label><input type="radio" name="nivel" value="medio" checked>Médio</label>
+        <label><input type="radio" name="nivel" value="dificil">Difícil</label>
+        <label><input type="radio" name="nivel" value="misto">Misto (fácil → difícil)</label>
+      </div>
+      <label>Tipos de questão</label>
+      <div class="pilulas">
+        <label><input type="checkbox" name="tipo" value="multipla_escolha" checked>Múltipla escolha</label>
+        <label><input type="checkbox" name="tipo" value="verdadeiro_falso">Verdadeiro ou falso</label>
+        <label><input type="checkbox" name="tipo" value="dissertativa" checked>Dissertativa</label>
+        <label><input type="checkbox" name="tipo" value="completar">Completar lacunas</label>
+      </div>
+      <div class="grade">
+        <div><label for="escola">Escola</label><input type="text" id="escola"></div>
+        <div><label for="professor">Professor(a)</label><input type="text" id="professor"></div>
+        <div><label for="turma">Turma</label><input type="text" id="turma"></div>
+        <div><label for="versoes">Versões da prova</label>
+          <select id="versoes"><option value="1">1 versão</option><option value="2">2 versões (A e B)</option><option value="3">3 versões (A, B e C)</option></select></div>
+      </div>
+      <div class="pilulas" style="margin-top:12px">
+        <label><input type="checkbox" id="gabarito" checked>Incluir gabarito no final</label>
+      </div>
+      <p class="aviso">Versões diferentes mudam a ordem das questões e das alternativas — ajuda a evitar cola.</p>
+    </div>
+
+    <button class="botao principal" id="gerar">Gerar</button>
+    <div id="mensagem"></div>
+  </section>
+
+  <section class="cartao resultado" id="resultado" hidden></section>
+
+  <section class="cartao historico naoimprime" id="historico" hidden>
+    <h2>Gerados recentemente</h2>
+    <ul id="lista-historico"></ul>
+    <p class="aviso">Fica salvo só neste aparelho/navegador.</p>
+  </section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const NOMES = { plano: "Plano de aula", quadro: "Quadro", prova: "Prova" };
+let fotos = [];
+let modo = "plano";
+let atual = null; // { modo, dados, extras }
+
+// ---------- fotos ----------
+const soltar = $("#soltar"), entrada = $("#arquivos");
+soltar.onclick = () => entrada.click();
+entrada.onchange = () => { adicionar(entrada.files); entrada.value = ""; };
+soltar.ondragover = e => { e.preventDefault(); soltar.classList.add("ativo"); };
+soltar.ondragleave = () => soltar.classList.remove("ativo");
+soltar.ondrop = e => { e.preventDefault(); soltar.classList.remove("ativo"); adicionar(e.dataTransfer.files); };
+
+function adicionar(lista) {
+  for (const f of lista) if (f.type.startsWith("image/") && fotos.length < 20) fotos.push(f);
+  desenharFotos();
+}
+function desenharFotos() {
+  const box = $("#miniaturas"); box.innerHTML = "";
+  fotos.forEach((f, i) => {
+    const d = document.createElement("div"); d.className = "mini";
+    const img = document.createElement("img"); img.src = URL.createObjectURL(f); img.alt = `Página ${i+1}`;
+    const b = document.createElement("button"); b.textContent = "×"; b.title = "Remover";
+    b.onclick = () => { fotos.splice(i, 1); desenharFotos(); };
+    const s = document.createElement("span"); s.textContent = `pág. ${i+1}`;
+    d.append(img, b, s); box.append(d);
+  });
+}
+
+// ---------- modos ----------
+document.querySelectorAll(".aba").forEach(b => b.onclick = () => {
+  modo = b.dataset.modo;
+  document.querySelectorAll(".aba").forEach(x => x.classList.toggle("sel", x === b));
+  document.querySelectorAll(".opcoes").forEach(x => x.classList.toggle("sel", x.id === "op-" + modo));
+  $("#gerar").textContent = "Gerar " + NOMES[modo].toLowerCase();
+});
+$("#gerar").textContent = "Gerar plano de aula";
+
+function extrasProva() {
+  return {
+    cabecalho: { escola: $("#escola").value, professor: $("#professor").value, turma: $("#turma").value, disciplina: $("#disciplina").value },
+    gabarito: $("#gabarito").checked,
+    versoes: Number($("#versoes").value),
+    valor_total: $("#valor").value,
+  };
+}
+
+// ---------- gerar ----------
+$("#gerar").onclick = async () => {
+  const msg = $("#mensagem");
+  if (!fotos.length) { msg.innerHTML = `<div class="erro">Adicione pelo menos uma foto do capítulo.</div>`; return; }
+  const fd = new FormData();
+  fotos.forEach(f => fd.append("imagens", f));
+  fd.append("disciplina", $("#disciplina").value);
+  fd.append("ano", $("#ano").value);
+  fd.append("observacoes", $("#observacoes").value);
+  if (modo === "plano") fd.append("duracao", $("#duracao").value);
+  if (modo === "prova") {
+    const tipos = [...document.querySelectorAll("input[name=tipo]:checked")].map(x => x.value);
+    if (!tipos.length) { msg.innerHTML = `<div class="erro">Escolha pelo menos um tipo de questão.</div>`; return; }
+    fd.append("quantidade", $("#quantidade").value);
+    fd.append("nivel", document.querySelector("input[name=nivel]:checked").value);
+    fd.append("tipos", tipos.join(","));
+  }
+  const botao = $("#gerar"); botao.disabled = true;
+  msg.innerHTML = `<div class="carregando"><div class="roda"></div>Lendo as páginas e preparando o material…<br><small>Isso pode levar de 30 segundos a 2 minutos.</small></div>`;
+  try {
+    const r = await fetch("/api/" + modo, { method: "POST", body: fd });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.detail || "Erro ao gerar.");
+    atual = { modo, dados: j, extras: modo === "prova" ? extrasProva() : null };
+    msg.innerHTML = "";
+    salvarHistorico(atual);
+    mostrar(atual);
+    if (modo === "prova") baixarWord();   // a prova já sai em Word
+  } catch (e) {
+    msg.innerHTML = `<div class="erro">${esc(e.message)}</div>`;
+  } finally { botao.disabled = false; }
+};
+
+// ---------- exibir ----------
+function lista(itens) { return itens?.length ? "<ul>" + itens.map(i => `<li>${esc(i)}</li>`).join("") + "</ul>" : ""; }
+function mostrar({ modo, dados }) {
+  const r = $("#resultado"); r.hidden = false;
+  let h = "";
+  if (modo === "plano") {
+    h = `<h2>${esc(dados.titulo)}</h2>
+      <p><b>Disciplina:</b> ${esc(dados.disciplina)} · <b>Ano:</b> ${esc(dados.ano)} · <b>Duração:</b> ${esc(dados.duracao)}</p>
+      <p>${esc(dados.resumo_do_conteudo)}</p>
+      <h3>Objetivos</h3>${lista(dados.objetivos)}
+      ${dados.habilidades_bncc?.length ? `<h3>Habilidades da BNCC</h3>${lista(dados.habilidades_bncc)}` : ""}
+      <h3>Conteúdos</h3>${lista(dados.conteudos)}
+      <h3>Desenvolvimento da aula</h3>
+      ${(dados.etapas||[]).map((e,i) => `<p><b>${i+1}. ${esc(e.nome)}</b> (${esc(e.tempo)})<br>${esc(e.descricao)}</p>`).join("")}
+      <h3>Recursos</h3>${lista(dados.recursos)}
+      <h3>Avaliação</h3><p>${esc(dados.avaliacao)}</p>
+      <h3>Tarefa de casa</h3><p>${esc(dados.tarefa_de_casa)}</p>
+      <h3>Adaptações e inclusão</h3><p>${esc(dados.adaptacoes_inclusao)}</p>`;
+  } else if (modo === "quadro") {
+    h = `<div class="lousa"><h2 style="text-align:center">${esc(dados.titulo)}</h2>
+      ${(dados.blocos||[]).map(b => `<h3>${esc(b.subtitulo)}</h3>${(b.linhas||[]).map(l => `<div>${esc(l)}</div>`).join("")}`).join("")}
+      ${dados.atividade_para_copiar?.length ? `<h3>Atividade</h3>${dados.atividade_para_copiar.map((a,i) => `<div>${i+1}) ${esc(a)}</div>`).join("")}` : ""}
+      </div>
+      ${dados.dica_para_o_professor ? `<p class="aviso"><b>Dica:</b> ${esc(dados.dica_para_o_professor)}</p>` : ""}`;
+  } else {
+    const L = "abcdefgh";
+    h = `<h2>${esc(dados.titulo)}</h2><p><i>${esc(dados.instrucoes)}</i></p>
+      ${(dados.questoes||[]).map((q,n) => `<div class="questao"><b>${n+1}.</b> ${esc(q.enunciado)}
+        ${q.tipo === "multipla_escolha" ? (q.alternativas||[]).map((a,i) => `<div>${L[i]}) ${esc(a)}</div>`).join("") : ""}
+        ${q.tipo === "verdadeiro_falso" ? (q.alternativas||[]).map(a => `<div>( ) ${esc(a)}</div>`).join("") : ""}
+        <div class="resposta">✔ ${q.alternativa_correta >= 0 ? `<b>${L[q.alternativa_correta]})</b> ` : ""}${esc(q.resposta)}</div></div>`).join("")}`;
+  }
+  r.innerHTML = h + `<div class="barra naoimprime">
+      <button class="botao" id="baixar">⬇ Baixar em Word</button>
+      <button class="botao sec" onclick="window.print()">🖨 Imprimir</button>
+      <button class="botao sec" id="regerar">🔄 Gerar de novo</button></div>
+      <p class="aviso naoimprime">Revise sempre o material antes de usar com a turma — a IA pode errar.</p>`;
+  $("#baixar").onclick = baixarWord;
+  $("#regerar").onclick = () => $("#gerar").click();
+  r.scrollIntoView({ behavior: "smooth" });
+}
+
+async function baixarWord() {
+  if (!atual) return;
+  const corpo = { dados: atual.dados, ...(atual.extras || {}) };
+  const r = await fetch("/api/word/" + atual.modo, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+  if (!r.ok) { alert("Não foi possível gerar o arquivo Word."); return; }
+  const blob = await r.blob();
+  const a = document.createElement("a");
+  const nome = (atual.dados.titulo || NOMES[atual.modo]).replace(/[^\p{L}\p{N} -]/gu, "").trim().slice(0, 60);
+  a.href = URL.createObjectURL(blob); a.download = `${NOMES[atual.modo]} - ${nome}.docx`;
+  document.body.append(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+// ---------- histórico ----------
+const CHAVE = "assistente-professor-historico";
+function lerHistorico() { try { return JSON.parse(localStorage.getItem(CHAVE)) || []; } catch { return []; } }
+function salvarHistorico(item) {
+  const h = [{ ...item, quando: new Date().toLocaleString("pt-BR") }, ...lerHistorico()].slice(0, 15);
+  try { localStorage.setItem(CHAVE, JSON.stringify(h)); } catch {}
+  desenharHistorico();
+}
+function desenharHistorico() {
+  const h = lerHistorico(); $("#historico").hidden = !h.length;
+  const ul = $("#lista-historico"); ul.innerHTML = "";
+  h.forEach(item => {
+    const li = document.createElement("li");
+    li.innerHTML = `<span><b>${NOMES[item.modo]}</b> · ${esc(item.dados.titulo)}<br><small>${esc(item.quando)}</small></span>`;
+    const b = document.createElement("button"); b.className = "botao sec"; b.textContent = "Abrir";
+    b.onclick = () => { atual = item; mostrar(item); };
+    li.append(b); ul.append(li);
+  });
+}
+desenharHistorico();
+</script>
+</body>
+</html>
