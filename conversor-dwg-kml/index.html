@@ -28,7 +28,8 @@ button,select,input:not([type=checkbox]){font:inherit;min-height:44px;border:1px
 button{cursor:pointer;background:var(--plano);border-color:transparent}
 button:disabled{opacity:.5;cursor:not-allowed}
 :focus-visible{outline:3px solid light-dark(#111,#fff);outline-offset:2px}
-#abrir{background:var(--ink);color:var(--bg)}
+#abrir{position:relative;margin-top:14px;min-height:48px;display:grid;place-items:center;background:var(--ink);color:var(--bg)}#abrir.espera{opacity:.5}
+#abrir input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px}#abrir:focus-within{outline:3px solid light-dark(#111,#fff);outline-offset:2px}
 label.campo{display:block;font-size:14px;margin-top:12px}label.campo>*{margin-top:4px;font-size:16px}
 .dupla{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .check{display:flex;gap:10px;align-items:center;min-height:36px;cursor:pointer}
@@ -60,8 +61,7 @@ fieldset{border:0;padding:0;margin:14px 0 0}legend{font-weight:600;font-size:15p
     <header>
       <h1>Conversor DWG para KML</h1>
       <p class="nota">O arquivo é lido aqui mesmo, no seu aparelho. Nada é enviado pela internet.</p>
-      <p style="margin-top:14px"><button id="abrir" disabled>Abrir arquivo DWG ou DXF</button></p>
-      <input id="arquivo" type="file" accept=".dwg,.dxf" hidden aria-label="Arquivo DWG ou DXF">
+      <div id="abrir" class="espera"><span aria-hidden="true">Abrir arquivo DWG ou DXF</span><input id="arquivo" type="file" disabled aria-label="Abrir arquivo DWG ou DXF"></div>
       <ul id="avisos"></ul>
     </header>
 

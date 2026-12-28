@@ -1,5 +1,5 @@
 // Entrada usada por montar.sh para empacotar o LibreDWG num script comum
-import { createModule, LibreDwg, Dwg_File_Type } from '@mlightcad/libredwg-web';
+import { createModule, LibreDwg, Dwg_File_Type } from './node_modules/@mlightcad/libredwg-web/lib/index.js'; // lib/ usa o wasm/*.js ajustado
 let lib, erro = 0;
 export async function iniciar(wasmBinary) {
   const m = await createModule({ wasmBinary, locateFile: n => n, print() {}, printErr() {} });

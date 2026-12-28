@@ -30,12 +30,16 @@
     $('legenda').textContent = `Lendo ${nome}…`; await respirar();
     const cab = new TextDecoder('latin1').decode(new Uint8Array(buffer, 0, Math.min(6, buffer.byteLength)));
     const dxf = !/^AC\d{4}/.test(cab);
+    const detalhe = `${dxf ? 'DXF' : 'versão ' + cab}, ${num(Math.ceil(buffer.byteLength / 1000))} KB`;
     try {
-      if (dxf && !/\.dxf$/i.test(nome)) throw new Error('Este arquivo não é um DWG válido. Confira se ele abre no AutoCAD.');
+      if (dxf && !/\.dxf$/i.test(nome)) throw new Error(/^PK/.test(cab) ? 'Este arquivo é um .zip. Extraia o DWG de dentro dele e abra de novo.' : `“${nome}” não é um DWG: o conteúdo não começa com a marca do AutoCAD. Confira se é o arquivo certo.`);
       let db;
-      try { db = self.MotorDWG.ler(buffer, dxf); } catch (e) { console.error(e); throw new Error('Não consegui ler o arquivo. Tente salvá-lo no AutoCAD como DWG 2013 ou DXF e abra de novo.'); }
+      try { db = self.MotorDWG.ler(buffer, dxf); } catch (e) { console.error(e); throw new Error(`Não consegui ler “${nome}” (${detalhe}). Salve-o no AutoCAD como DWG 2013 ou DXF e abra de novo. Erro: ${e.message}`); }
       const dados = C.extrair(db, { blocosComoPontos: $('blocos').checked });
-      if (!dados.feicoes.length) throw new Error('Nenhum desenho encontrado no espaço Model. O arquivo pode estar vazio, corrompido ou só ter objetos sem suporte.');
+      if (!dados.feicoes.length) {
+        const ig = Object.entries(dados.ignorados).map(([t, n]) => `${num(n)} ${NOMES[t] || t}`).join(', ');
+        throw new Error(`Nada para converter em “${nome}” (${detalhe}). ` + (ig ? `Só há objetos sem suporte: ${ig}. No AutoCAD, use EXPLODE ou exporte para DWG simples.` : db.leituraParcial ? 'O arquivo parece incompleto ou danificado. Baixe-o de novo ou use o comando RECOVER do AutoCAD.' : 'O espaço Model está vazio.'));
+      }
       Object.assign(est, { db, dados, nome: nome.replace(/\.(dwg|dxf)$/i, ''), exemplo });
       est.ligadas = new Set(dados.camadas.filter(c => !c.oculta).map(c => c.nome));
       if (!exemplo) restaurar();
@@ -243,9 +247,18 @@
   };
   $('todas').onclick = () => { est.dados?.camadas.forEach(c => est.ligadas.add(c.nome)); if (est.dados) listarCamadas(); atualizar(); };
   $('nenhuma').onclick = () => { est.ligadas.clear(); if (est.dados) listarCamadas(); atualizar(); };
-  const receber = async f => { if (f && !$('abrir').disabled) await abrir(await f.arrayBuffer(), f.name, false); };
-  $('abrir').onclick = () => $('arquivo').click();
-  $('arquivo').onchange = e => { receber(e.target.files[0]); e.target.value = ''; };
+  async function receber(f) {
+    if (!f || $('arquivo').disabled) return;
+    $('avisos').innerHTML = ''; $('legenda').textContent = `Lendo ${f.name}…`;
+    let b;
+    try { b = await f.arrayBuffer(); if (!b.byteLength) throw new Error('vazio'); } catch (e) {
+      console.error(e); $('legenda').textContent = titulo();
+      return aviso(`O aparelho não entregou o conteúdo de “${f.name}”. Se ele está no Google Drive, OneDrive, iCloud ou WhatsApp, salve-o antes na memória do aparelho e abra de lá.`, true);
+    }
+    await abrir(b, f.name, false);
+  }
+  // limpar o campo só depois da leitura: em alguns celulares, limpar antes invalida o arquivo
+  $('arquivo').onchange = async e => { const c = e.target; await receber(c.files[0]); c.value = ''; };
   addEventListener('dragover', e => { e.preventDefault(); $('palco').classList.add('solta'); });
   addEventListener('dragleave', e => { if (!e.relatedTarget) $('palco').classList.remove('solta'); });
   addEventListener('drop', e => { e.preventDefault(); $('palco').classList.remove('solta'); receber(e.dataTransfer.files[0]); });
@@ -255,8 +268,8 @@
   (async () => {
     try {
       if (!self.DecompressionStream) throw new Error('Este navegador é antigo demais. Atualize-o ou use o Chrome, Edge, Firefox ou Safari recentes.');
-      await respirar(); await self.MotorDWG.iniciar(await bytesWasm()); $('abrir').disabled = false;
+      await respirar(); await self.MotorDWG.iniciar(await bytesWasm()); $('arquivo').disabled = false; $('abrir').classList.remove('espera');
       await abrir(Uint8Array.from(atob(self.EXEMPLO_DWG), c => c.charCodeAt(0)).buffer, 'exemplo.dwg', true);
-    } catch (e) { console.error(e); $('legenda').textContent = 'O leitor de DWG não abriu'; aviso(e.message, true); }
+    } catch (e) { console.error(e); $('legenda').textContent = 'O leitor de DWG não abriu'; aviso('O leitor não iniciou neste aparelho. Atualize o navegador ou use o computador. Erro: ' + e.message, true); }
   })();
 }
