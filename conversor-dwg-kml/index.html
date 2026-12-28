@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Conversor DWG para KML</title>
+<meta name="claude:search" content="Conversor de desenhos do AutoCAD (DWG ou DXF) para KML e KMZ do Google Earth. A pessoa abre o arquivo, vê o desenho, escolhe fuso UTM e datum ou marca pontos de referência, seleciona camadas e baixa o resultado. Desenho em fundo escuro ao lado de um painel branco com os ajustes. CAD para Google Earth, georreferenciamento.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1a1a19);--ink:light-dark(#111,#f1f1ee);--soft:light-dark(#5c5c58,#b1b1aa);--plano:light-dark(#d8d8d4,#33332f);--linha:light-dark(#b9b9b3,#4c4c47);--erro:light-dark(#a3140c,#ff9a8f);--sinal:#ffe600}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Hanken Grotesk","Segoe UI",system-ui,sans-serif;overflow-x:clip}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,400px);height:100%}
+#palco{position:relative;background:#141413;color:#f1f1ee;overflow:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+canvas.mira{cursor:crosshair}
+#palco.solta{outline:4px solid var(--sinal);outline-offset:-4px}
+#legenda{position:absolute;left:16px;right:76px;top:14px;margin:0;font-size:15px;pointer-events:none;overflow-wrap:anywhere;text-shadow:0 0 4px #141413}
+#zoom{position:absolute;right:12px;top:12px;display:grid;gap:4px}
+#zoom button{width:44px;height:44px;padding:0;background:#2b2b28;color:#f1f1ee;border-color:#55554f;font-size:20px}
+#pos{position:absolute;left:16px;bottom:12px;font-size:13px;font-variant-numeric:tabular-nums;pointer-events:none;text-shadow:0 0 4px #141413}
+#painel{overflow-y:auto;padding:24px 24px 0;display:flex;flex-direction:column;gap:26px}
+h1{font-size:32px;line-height:1.05;font-weight:500;letter-spacing:-.01em;margin:0 0 8px}
+h2{font-size:18px;font-weight:600;margin:0 0 10px}
+p{margin:0}.nota{color:var(--soft);font-size:14px}.erro{color:var(--erro)}
+button,select,input:not([type=checkbox]){font:inherit;min-height:44px;border:1px solid var(--linha);border-radius:0;background:var(--bg);color:var(--ink);padding:8px 12px;width:100%}
+button{cursor:pointer;background:var(--plano);border-color:transparent}
+button:disabled{opacity:.5;cursor:not-allowed}
+:focus-visible{outline:3px solid light-dark(#111,#fff);outline-offset:2px}
+#abrir{background:var(--ink);color:var(--bg)}
+label.campo{display:block;font-size:14px;margin-top:12px}label.campo>*{margin-top:4px;font-size:16px}
+.dupla{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.check{display:flex;gap:10px;align-items:center;min-height:36px;cursor:pointer}
+input[type=checkbox]{width:20px;height:20px;flex:none;margin:0;accent-color:light-dark(#111,#ffe600)}
+#camadas{max-height:260px;overflow-y:auto;border-block:1px solid var(--linha)}
+#camadas i{width:14px;height:14px;flex:none;border:1px solid #777}
+#camadas span{flex:1;overflow-wrap:anywhere}#camadas small{color:var(--soft);font-size:13px}
+.links{display:flex;gap:16px;margin-bottom:4px}.links button{width:auto;min-height:36px;padding:4px 0;background:none;text-decoration:underline;font-size:14px}
+#local{margin-top:14px;padding:12px;background:var(--plano);color:var(--ink)}
+#local a{color:inherit}
+fieldset{border:0;padding:0;margin:14px 0 0}legend{font-weight:600;font-size:15px;padding:0}
+#saida{position:sticky;bottom:0;margin:auto -24px 0;padding:14px 24px 18px;background:var(--bg);border-top:1px solid var(--linha);display:grid;gap:8px}
+#baixar{background:var(--sinal);color:#111;font-weight:600;min-height:52px;font-size:18px}
+#avisos{display:grid;gap:8px;font-size:14px;margin:12px 0 0;padding:0;list-style:none}
+#avisos:empty{display:none}#avisos li{border-top:1px solid var(--linha);padding-top:8px}
+@media(max-width:680px){html,body{height:auto}main{display:block}#palco{height:46vh;min-height:280px}#painel{padding:20px 16px 0}#saida{margin-inline:-16px;padding-inline:16px}#camadas{max-height:none}}
+</style>
+</head>
+<body>
+<main>
+  <section id="palco" aria-label="Desenho">
+    <canvas id="tela"></canvas>
+    <p id="legenda" role="status">Preparando o leitor de DWG…</p>
+    <div id="zoom"><button id="mais" aria-label="Aproximar">+</button><button id="menos" aria-label="Afastar">−</button><button id="tudo" aria-label="Ver o desenho inteiro" title="Ver o desenho inteiro">⤢</button></div>
+    <div id="pos"></div>
+  </section>
+
+  <section id="painel">
+    <header>
+      <h1>Conversor DWG para KML</h1>
+      <p class="nota">O arquivo é lido aqui mesmo, no seu aparelho. Nada é enviado pela internet.</p>
+      <p style="margin-top:14px"><button id="abrir" disabled>Abrir arquivo DWG ou DXF</button></p>
+      <input id="arquivo" type="file" accept=".dwg,.dxf" hidden aria-label="Arquivo DWG ou DXF">
+      <ul id="avisos"></ul>
+    </header>
+
+    <section>
+      <h2>Onde fica no mapa</h2>
+      <label class="campo">Coordenadas do desenho
+        <select id="modo">
+          <option value="utm">UTM (metros, com fuso)</option>
+          <option value="local">Locais, sem georreferência</option>
+          <option value="graus">Graus (X = longitude, Y = latitude)</option>
+          <option value="proj4">Outro sistema (texto proj4)</option>
+        </select></label>
+
+      <div id="g-utm" class="dupla">
+        <label class="campo">Fuso<select id="fuso"></select></label>
+        <label class="campo">Hemisfério<select id="hemisferio"><option value="S">Sul</option><option value="N">Norte</option></select></label>
+      </div>
+      <p id="estados" class="nota"></p>
+      <label class="campo" id="g-datum">Datum
+        <select id="datum">
+          <option value="sirgas">SIRGAS 2000</option><option value="wgs84">WGS 84</option>
+          <option value="sad69">SAD 69</option><option value="corrego">Córrego Alegre</option>
+        </select></label>
+      <label class="campo" id="g-proj4">Definição proj4<input id="proj4" placeholder="+proj=tmerc +lat_0=0 +lon_0=-51 …" autocomplete="off"></label>
+      <label class="campo" id="g-unidade">Unidade do desenho
+        <select id="unidade"><option value="1">Metro</option><option value="0.01">Centímetro</option><option value="0.001">Milímetro</option><option value="1000">Quilômetro</option><option value="0.3048">Pé</option><option value="0.0254">Polegada</option></select></label>
+
+      <div id="g-local">
+        <fieldset><legend>Ponto 1</legend>
+          <p class="nota">Marque um ponto conhecido no desenho e cole a latitude e a longitude dele. No Google Maps, clique com o botão direito no lugar para copiar.</p>
+          <label class="campo">X; Y no desenho<input id="xy1" placeholder="0; 0" autocomplete="off"></label>
+          <p style="margin-top:6px"><button id="marca1">Marcar ponto 1 no desenho</button></p>
+          <label class="campo">Latitude, longitude<input id="ll1" placeholder="-15.80, -47.88" autocomplete="off"></label>
+        </fieldset>
+        <label class="check" style="margin-top:12px"><input type="checkbox" id="usa2"><span>Usar um segundo ponto para acertar rotação e escala</span></label>
+        <fieldset id="g-p2"><legend>Ponto 2</legend>
+          <label class="campo">X; Y no desenho<input id="xy2" autocomplete="off"></label>
+          <p style="margin-top:6px"><button id="marca2">Marcar ponto 2 no desenho</button></p>
+          <label class="campo">Latitude, longitude<input id="ll2" autocomplete="off"></label>
+        </fieldset>
+        <label class="campo" id="g-rot">Rotação em graus (anti-horária)<input id="rotacao" value="0" inputmode="decimal" autocomplete="off"></label>
+      </div>
+      <p id="local" role="status"></p>
+    </section>
+
+    <section>
+      <h2>Camadas</h2>
+      <div class="links"><button id="todas">Marcar todas</button><button id="nenhuma">Desmarcar todas</button></div>
+      <div id="camadas"></div>
+    </section>
+
+    <section>
+      <h2>Opções</h2>
+      <label class="check"><input type="checkbox" id="textos" checked><span>Incluir textos</span></label>
+      <label class="check"><input type="checkbox" id="preencher"><span>Preencher áreas fechadas</span></label>
+      <label class="check"><input type="checkbox" id="blocos"><span>Cada bloco vira um ponto com seus atributos</span></label>
+      <label class="check"><input type="checkbox" id="altitude"><span>Usar a cota Z como altitude</span></label>
+      <label class="check"><input type="checkbox" id="longe" checked><span>Ignorar elementos perdidos longe do desenho</span></label>
+      <label class="campo">Espessura das linhas<select id="espessura"><option>1</option><option selected>2</option><option>3</option><option>5</option></select></label>
+    </section>
+
+    <footer id="saida">
+      <p id="resumo" class="nota" role="status"></p>
+      <button id="baixar" disabled>Baixar KML</button>
+      <button id="baixarkmz" disabled>Baixar KMZ (compactado)</button>
+    </footer>
+  </section>
+</main>
+<script src="vendor/proj4.js"></script>
+<script src="vendor/libredwg.js"></script>
+<script src="vendor/libredwg-wasm.js"></script>
+<script src="vendor/exemplo.js"></script>
+<script src="conversor.js"></script>
+<script src="tela.js"></script>
+</body>
+</html>

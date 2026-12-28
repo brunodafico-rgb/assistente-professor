@@ -81,3 +81,7 @@ Para rodar a versão Streamlit no computador: `streamlit run streamlit_app.py`.
 Cada geração é uma chamada ao modelo Claude Opus 5.5 com as fotos. As fotos são
 reduzidas antes do envio para economizar. Se o modelo recusar um pedido por engano,
 a API tenta automaticamente outro modelo (o recurso "fallbacks").
+
+## Outro aplicativo neste repositório
+
+- [`conversor-dwg-kml/`](conversor-dwg-kml/README.md): converte desenhos DWG em KML para o Google Earth, direto no navegador
