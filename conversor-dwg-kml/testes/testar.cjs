@@ -30,6 +30,14 @@ const perto = (a, b, t, m) => assert(Math.abs(a - b) <= t, `${m || ''} esperado 
   const sp = um({ type: 'SPLINE', degree: 2, knots: [0, 0, 0, 1, 1, 1], weights: [1, Math.SQRT1_2, 1], controlPoints: [{ x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }] });
   for (const p of sp.pts) perto(Math.hypot(p[0], p[1]), 1, 1e-9, 'spline racional = arco');
 
+  // Desenho grande: a prévia respeita o limite, mas a contagem e a emissão levam tudo
+  const bloco = { name: 'B', basePoint: { x: 0, y: 0, z: 0 }, entities: [1, 2, 3].map(i => ({ type: 'POINT', layer: i === 3 ? 'L2' : '0', position: { x: i, y: 0, z: 0 } })) };
+  const muitos = { tables: { LAYER: { entries: [] }, BLOCK_RECORD: { entries: [bloco] } }, entities: Array.from({ length: 1000 }, (_, i) => ({ type: 'INSERT', layer: 'L1', name: 'B', insertionPoint: { x: i, y: 0, z: 0 } })) };
+  const previa = C.extrair(muitos, { limite: 50 }); let n = 0;
+  assert.strictEqual(previa.feicoes.length, 50); assert(previa.cortado); assert.deepStrictEqual(previa.camadas.map(c => c.total), [2000, 1000]);
+  C.extrair(muitos, { camadas: new Set(['L1']), emitir: () => n++ }); assert.strictEqual(n, 2000);
+  assert.strictEqual(C.extrair(muitos, { limite: 1500, camadas: new Set(['L2']) }).cortado, false);
+
   // UTM: meridiano central no equador e EPSG:31983 calculado à parte pela fórmula do proj4 em sentido inverso
   const utm = C.criarProjecao(proj4, { modo: 'utm', datum: 'sirgas', fuso: 23, sul: true });
   perto(utm([500000, 10000000])[0], -45, 1e-9); perto(utm([500000, 10000000])[1], 0, 1e-9);

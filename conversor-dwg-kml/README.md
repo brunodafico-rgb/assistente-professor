@@ -25,6 +25,11 @@ Não são convertidos: sólidos 3D, imagens, tabelas, objetos de programas de te
 quantos ficaram de fora. Hachura de padrão vira área preenchida. Em DXF, camada desligada pode aparecer ligada.
 SAD 69 e Córrego Alegre usam transformação de três parâmetros, com precisão de alguns metros: não serve para demarcação.
 
+## Desenhos muito grandes
+
+Acima de 400 mil elementos (120 mil no celular), a tela mostra só uma parte, mas o KML leva tudo o que estiver marcado.
+O Google Earth costuma travar com tantos elementos: desmarque as camadas pesadas ou transforme cada bloco em um ponto.
+
 ## Arquivos
 
 - `conversor.js`: geometria, projeção e KML (sem tela)

@@ -6,7 +6,7 @@
   'use strict';
 
   const PASSO = Math.PI / 36; // curvas viram segmentos de no máximo 5 graus
-  const LIMITE = 400000; // proteção contra blocos aninhados que explodem em milhões de peças
+  const MAX_VISITAS = 30e6; // proteção contra blocos aninhados que explodem sem fim
 
   // ---------- Cores ----------
   const BASICAS = { 1: 0xff0000, 2: 0xffff00, 3: 0x00ff00, 4: 0x00ffff, 5: 0x0000ff, 6: 0xff00ff, 7: 0xffffff, 8: 0x808080, 9: 0xc0c0c0,
@@ -164,10 +164,12 @@
 
   // ---------- Extração ----------
   // Feição: {camada, cor, tipo:'linha'|'poligono'|'ponto'|'texto', pts | aneis, nome, dados, cheio}
+  // opcoes.limite: quantas feições guardar (as demais só são contadas, sem gastar memória)
+  // opcoes.camadas: Set com os nomes a extrair; opcoes.emitir: recebe cada feição em vez de guardá-la, sem limite
   function extrair(db, opcoes) {
-    const op = Object.assign({ blocosComoPontos: false }, opcoes);
+    const op = Object.assign({ blocosComoPontos: false, limite: Infinity, camadas: null, emitir: null }, opcoes);
     const camadas = new Map(), blocos = new Map(), feicoes = [], ignorados = {}, xrefs = new Set();
-    let cortado = false;
+    let cortado = false, interrompido = false, visitas = 0;
     for (const c of db.tables.LAYER.entries) {
       const idx = Math.abs(c.colorIndex);
       camadas.set(c.name, { nome: c.name, cor: idx >= 1 && idx <= 255 ? corACI(idx) : (c.color ?? 0xffffff), oculta: !!(c.frozen || c.off || c.colorIndex < 0), total: 0 });
@@ -182,14 +184,23 @@
     if (db.desconhecidos) ignorados['tipo desconhecido'] = db.desconhecidos;
     const ignorar = t => { ignorados[t] = (ignorados[t] || 0) + 1; };
 
+    function contar(ctx, n) {
+      if (!camadas.has(ctx.camada)) camadas.set(ctx.camada, { nome: ctx.camada, cor: ctx.cor, oculta: false, total: 0 });
+      camadas.get(ctx.camada).total += n;
+    }
+    // conta a feição e diz se ela fica de fora (camada desmarcada ou prévia cheia)
+    function pular(ctx, n) {
+      const naoQuer = op.camadas && !op.camadas.has(ctx.camada), cheia = !op.emitir && feicoes.length >= op.limite;
+      contar(ctx, n); if (!naoQuer && cheia) cortado = true;
+      return naoQuer || cheia;
+    }
+    const GEOMETRIA = new Set(['LINE', 'POINT', 'LWPOLYLINE', 'POLYLINE2D', 'POLYLINE3D', 'CIRCLE', 'ARC', 'ELLIPSE', 'SPLINE', 'LEADER', 'MLINE', 'SOLID', 'TRACE', '3DFACE', 'HATCH', 'TEXT', 'MTEXT', 'MULTILEADER', 'MESH']);
+
     function por(ctx, f) {
-      if (feicoes.length >= LIMITE) { cortado = true; return; }
       const grupos = f.aneis || [f.pts];
       if (!grupos.every(g => g.length && g.every(p => p.every(Number.isFinite)))) { ignorar('geometria inválida'); return; }
       f.camada = ctx.camada; f.cor = ctx.cor;
-      if (!camadas.has(f.camada)) camadas.set(f.camada, { nome: f.camada, cor: f.cor, oculta: false, total: 0 });
-      camadas.get(f.camada).total++;
-      feicoes.push(f);
+      if (!pular(ctx, 1)) op.emitir ? op.emitir(f) : feicoes.push(f);
     }
     const curva = (ctx, m, pts, fechada) => {
       const p = pts.map(q => aplicar(m, q));
@@ -198,7 +209,7 @@
       else if (p.length > 1) por(ctx, { tipo: 'linha', pts: p });
     };
 
-    function percorrer(ents, m, pai, pilha) { for (const e of ents) { if (cortado) return; entidade(e, m, pai, pilha); } }
+    function percorrer(ents, m, pai, pilha) { for (const e of ents) { if (++visitas > MAX_VISITAS) { interrompido = true; return; } entidade(e, m, pai, pilha); } }
 
     function entidade(e, m, pai, pilha) {
       if (e.isVisible === false) return;
@@ -210,6 +221,10 @@
       else if (e.colorIndex >= 1 && e.colorIndex <= 255) cor = corACI(e.colorIndex);
       else cor = daCamada;
       const ctx = { camada, cor }, mo = () => mult(m, ocs(e.extrusionDirection));
+      // atalho: nem calcula a geometria do que não vai ser usado
+      if (GEOMETRIA.has(e.type) && ((op.camadas && !op.camadas.has(camada)) || (!op.emitir && feicoes.length >= op.limite))) {
+        pular(ctx, e.type === 'MESH' ? Math.round(e.faces.length / 5) : 1); return;
+      }
 
       switch (e.type) {
         case 'LINE': return curva(ctx, m, [e.startPoint, e.endPoint]);
@@ -306,7 +321,7 @@
     }
 
     percorrer(lista, IDENT, null, []);
-    return { feicoes, camadas: [...camadas.values()].filter(c => c.total), ignorados, xrefs: [...xrefs], cortado, folha };
+    return { feicoes, camadas: [...camadas.values()].filter(c => c.total), ignorados, xrefs: [...xrefs], cortado, interrompido, folha };
   }
 
   // ---------- Medidas ----------
@@ -318,7 +333,7 @@
     const d = feicoes.map(f => Math.hypot(pontoDe(f)[0] - cx, pontoDe(f)[1] - cy));
     const lim = Math.max(50 * mediana(d), 100000 / (metrosPorUnidade || 1)), perto = [], longe = [];
     feicoes.forEach((f, i) => (d[i] > lim ? longe : perto).push(f));
-    return { perto, longe, centro: [cx, cy] };
+    return { perto, longe, centro: [cx, cy], limite: lim };
   }
   function limites(feicoes) {
     const b = [Infinity, Infinity, -Infinity, -Infinity];
@@ -369,10 +384,13 @@
   const corKML = (c, a) => hex(a) + hex(c & 255) + hex((c >> 8) & 255) + hex((c >> 16) & 255);
 
   // op: {nome, comAltitude, preencher, espessura}
-  function gerarKML(feicoes, proj, op) {
+  function gerarKML(feicoes, proj, op) { const k = criarKML(proj, op); for (const f of feicoes) k.add(f); return k.fim(); }
+  // Versão aos poucos, para desenhos enormes: add() a cada feição e fim() no final.
+  // Com op.Blob, o texto sai da memória principal a cada 4 MB por camada.
+  function criarKML(proj, op) {
     op = Object.assign({ nome: 'Desenho', comAltitude: false, preencher: false, espessura: 2 }, op);
     const estilos = new Set(), pastas = new Map();
-    let fora = 0, total = 0; const soma = [0, 0], caixa = [180, 90, -180, -90];
+    let fora = 0, total = 0; const caixa = [180, 90, -180, -90];
     const altModo = `<altitudeMode>${op.comAltitude ? 'absolute' : 'clampToGround'}</altitudeMode>`;
     const kz = proj.escala || 1;
     const coord = p => {
@@ -383,7 +401,7 @@
     };
     const coords = (l, horario) => `<coordinates>${(horario ? [...l].reverse() : l).map(coord).join(' ')}</coordinates>`;
     const anel = (r, externo) => `<LinearRing>${coords(r, (area(r) > 0) !== externo)}</LinearRing>`; // externo anti-horário
-    for (const f of feicoes) {
+    function add(f) {
       const cheio = f.tipo === 'poligono' && (f.cheio || op.preencher);
       const id = { linha: 'l', poligono: cheio ? 'c' : 'v', ponto: 'p', texto: 't' }[f.tipo] + hex(f.cor >> 16 & 255) + hex(f.cor >> 8 & 255) + hex(f.cor & 255);
       let g;
@@ -391,13 +409,16 @@
         if (f.tipo === 'linha') g = `<LineString><tessellate>1</tessellate>${altModo}${coords(f.pts)}</LineString>`;
         else if (f.tipo === 'poligono') g = `<Polygon><tessellate>1</tessellate>${altModo}<outerBoundaryIs>${anel(f.aneis[0], true)}</outerBoundaryIs>${f.aneis.slice(1).map(r => `<innerBoundaryIs>${anel(r, false)}</innerBoundaryIs>`).join('')}</Polygon>`;
         else g = `<Point>${altModo}${coords(f.pts)}</Point>`;
-      } catch (e) { if (!(e instanceof RangeError)) throw e; fora++; continue; }
+      } catch (e) { if (!(e instanceof RangeError)) throw e; fora++; return; }
       estilos.add(id); total++;
       const dados = Object.entries(f.dados || {}).concat(f.bloco ? [['Bloco', f.bloco]] : []);
       const ext = dados.length ? `<ExtendedData>${dados.map(([k, v]) => `<Data name="${xml(k)}"><value>${xml(v)}</value></Data>`).join('')}</ExtendedData>` : '';
-      if (!pastas.has(f.camada)) pastas.set(f.camada, []);
-      pastas.get(f.camada).push(`<Placemark>${f.nome ? `<name>${xml(f.nome.replace(/\s*\n\s*/g, ' '))}</name>` : ''}<styleUrl>#${id}</styleUrl>${ext}${g}</Placemark>`);
+      if (!pastas.has(f.camada)) pastas.set(f.camada, { prontas: [], partes: [], n: 0 });
+      const pasta = pastas.get(f.camada), texto = `<Placemark>${f.nome ? `<name>${xml(f.nome.replace(/\s*\n\s*/g, ' '))}</name>` : ''}<styleUrl>#${id}</styleUrl>${ext}${g}</Placemark>\n`;
+      pasta.partes.push(texto); pasta.n += texto.length;
+      if (op.Blob && pasta.n > 4e6) { pasta.prontas.push(new op.Blob(pasta.partes)); pasta.partes = []; pasta.n = 0; }
     }
+    function fim() {
     const st = [...estilos].map(id => {
       const c = parseInt(id.slice(1), 16), t = id[0], linha = `<LineStyle><color>${corKML(c, 255)}</color><width>${op.espessura}</width></LineStyle>`;
       const corpo = t === 'l' ? linha
@@ -410,11 +431,13 @@
     const nomes = [...pastas.keys()].sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true }));
     // Blob aceita a lista em pedaços; assim desenhos grandes não estouram o tamanho máximo de texto
     const partes = [`<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2">\n<Document>\n<name>${xml(op.nome)}</name>\n${st.join('\n')}\n`];
-    for (const n of nomes) { partes.push(`<Folder><name>${xml(n)}</name>\n`); for (const p of pastas.get(n)) partes.push(p + '\n'); partes.push('</Folder>\n'); }
+    for (const n of nomes) { partes.push(`<Folder><name>${xml(n)}</name>\n`); const p = pastas.get(n); for (const l of [p.prontas, p.partes]) for (const t of l) partes.push(t); partes.push('</Folder>\n'); }
     partes.push('</Document>\n</kml>\n');
     return { partes, total, fora, caixa };
+    }
+    return { add, fim };
   }
 
-  const api = { extrair, criarProjecao, gerarKML, separarDistantes, limites, reconhecer, corACI, limparTexto, pontoDe };
+  const api = { extrair, criarProjecao, gerarKML, criarKML, separarDistantes, limites, reconhecer, corACI, limparTexto, pontoDe };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else raiz.Conversor = api;
 })(typeof self !== 'undefined' ? self : globalThis);

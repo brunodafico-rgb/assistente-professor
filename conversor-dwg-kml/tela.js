@@ -39,7 +39,7 @@
       if (dxf && !/\.dxf$/i.test(nome)) throw new Error(/^PK/.test(cab) ? 'Este arquivo é um .zip. Extraia o DWG de dentro dele e abra de novo.' : `“${nome}” não é um DWG: o conteúdo não começa com a marca do AutoCAD. Confira se é o arquivo certo.`);
       let db;
       try { db = self.MotorDWG.ler(buffer, dxf); } catch (e) { console.error(e); throw new Error(`Não consegui ler “${nome}” (${detalhe}). Salve-o no AutoCAD como DWG 2013 ou DXF e abra de novo. Erro: ${e.message}`); }
-      const dados = C.extrair(db, { blocosComoPontos: $('blocos').checked });
+      const dados = extrairPrevia(db);
       if (!dados.feicoes.length) {
         const ig = Object.entries(dados.ignorados).map(([t, n]) => `${num(n)} ${NOMES[t] || t}`).join(', ');
         throw new Error(`Nada para converter em “${nome}” (${detalhe}). ` + (ig ? `Só há objetos sem suporte: ${ig}. No AutoCAD, use EXPLODE ou exporte para DWG simples.` : db.leituraParcial ? 'O arquivo parece incompleto ou danificado. Baixe-o de novo ou use o comando RECOVER do AutoCAD.' : 'O espaço Model está vazio.'));
@@ -53,12 +53,37 @@
       $('unidade').value = tipo === 'utm-mm' ? '0.001' : tipo === 'utm-cm' ? '0.01' : tipo === 'local' ? ({ 1: '0.0254', 2: '0.3048', 4: '0.001', 5: '0.01', 7: '1000' }[db.header?.INSUNITS] || '1') : '1';
       if (exemplo) { $('fuso').value = '23'; $('hemisferio').value = 'S'; $('datum').value = 'sirgas'; }
       listarCamadas(); atualizar(); enquadrar();
-      estado(exemplo ? 'Pronto. Escolha o seu arquivo; na tela está um exemplo.' : `${nome} aberto: ${num(dados.feicoes.length)} elementos.` + (proj ? '' : ' Agora informe abaixo onde ele fica no mapa.'));
+      estado(exemplo ? 'Pronto. Escolha o seu arquivo; na tela está um exemplo.' : `${nome} aberto: ${num(dados.camadas.reduce((s, c) => s + c.total, 0))} elementos.` + (proj ? '' : ' Agora informe abaixo onde ele fica no mapa.'));
       anotar(detalhe + ', coordenadas ' + tipo);
     } catch (e) {
       $('legenda').textContent = est.dados ? titulo() : 'Nenhum desenho aberto';
       $('avisos').innerHTML = ''; aviso(e.message, true); estado(`${nome} não abriu.` + (est.dados ? ' O desenho na tela ainda é o anterior.' : ''), true); anotar(detalhe + ': ' + e.message);
     }
+  }
+  // A tela guarda só uma parte dos desenhos enormes; o download percorre o arquivo inteiro de novo.
+  const PREVIA = (navigator.deviceMemory || 8) <= 4 || matchMedia('(pointer: coarse)').matches ? 120000 : 400000;
+  function extrairPrevia(db) { // conta tudo; se passar do limite, guarda só as camadas ligadas no DWG
+    const op = { blocosComoPontos: $('blocos').checked, limite: PREVIA }, d = C.extrair(db, op);
+    d.grande = d.cortado;
+    if (d.grande) encher(db, d, new Set(d.camadas.filter(c => !c.oculta).map(c => c.nome)));
+    return d;
+  }
+  function encher(db, d, ligadas) { // camadas leves inteiras primeiro; as pesadas dividem o espaço que sobra
+    const op = { blocosComoPontos: $('blocos').checked }, leves = new Set(), pesadas = new Set(); let n = 0;
+    for (const c of d.camadas.filter(c => ligadas.has(c.nome)).sort((a, b) => a.total - b.total)) if (n + c.total <= PREVIA) { n += c.total; leves.add(c.nome); } else pesadas.add(c.nome);
+    if (!leves.size && !pesadas.size) return;
+    const f = C.extrair(db, { ...op, camadas: leves }).feicoes;
+    d.cortado = pesadas.size > 0;
+    if (d.cortado) for (const x of C.extrair(db, { ...op, camadas: pesadas, limite: PREVIA - f.length }).feicoes) f.push(x);
+    d.feicoes = f;
+  }
+  async function mudarCamadas() { // no desenho grande, a prévia é refeita só com as camadas marcadas
+    if (est.dados?.grande) {
+      estado('Atualizando a prévia…'); await respirar();
+      encher(est.db, est.dados, est.ligadas);
+      estado('Prévia atualizada.');
+    }
+    atualizar();
   }
   const titulo = () => est.exemplo ? 'Desenho de exemplo (fazenda fictícia)' : est.nome;
   function aviso(t, erro) { const li = document.createElement('li'); li.textContent = t; if (erro) { li.className = 'erro'; li.setAttribute('role', 'alert'); } $('avisos').append(li); }
@@ -69,7 +94,7 @@
     $('camadas').replaceChildren(...l.map(c => {
       const r = document.createElement('label'); r.className = 'check';
       const i = Object.assign(document.createElement('input'), { type: 'checkbox', checked: est.ligadas.has(c.nome) });
-      i.onchange = () => { est.ligadas[i.checked ? 'add' : 'delete'](c.nome); atualizar(); };
+      i.onchange = () => { est.ligadas[i.checked ? 'add' : 'delete'](c.nome); mudarCamadas(); };
       const cor = document.createElement('i'); cor.style.background = '#' + c.cor.toString(16).padStart(6, '0');
       const n = document.createElement('span'); n.textContent = c.nome + (c.oculta ? ' (desligada no DWG)' : '');
       const q = document.createElement('small'); q.textContent = num(c.total);
@@ -118,7 +143,7 @@
     $('estados').textContent = ESTADOS[$('fuso').value] ? 'Cobre: ' + ESTADOS[$('fuso').value] + '.' : '';
 
     const mpu = modo === 'graus' ? 111000 : +$('unidade').value, s = C.separarDistantes(est.dados.feicoes, mpu);
-    est.perto = s.perto; est.longe = s.longe;
+    est.perto = s.perto; est.longe = s.longe; est.centro = s.centro; est.raio = s.limite;
     $('legenda').textContent = titulo();
     $('avisos').innerHTML = '';
     if (est.db.leituraParcial) aviso('O arquivo tem trechos com defeito e pode ter sido lido só em parte. Compare com o original antes de usar o KML.', true);
@@ -126,11 +151,17 @@
     if (ig.length) aviso('Não convertidos: ' + ig.map(([t, n]) => `${num(n)} ${NOMES[t] || t}`).join(', ') + '.');
     if (est.dados.xrefs.length) aviso('O desenho depende de arquivos externos (XREF) que não vêm dentro dele: ' + est.dados.xrefs.join(', ') + '. Converta-os separadamente.');
     if (est.dados.folha) aviso('O espaço Model está vazio. Estou usando o desenho do layout (folha), que normalmente não tem coordenadas reais.');
-    if (est.dados.cortado) aviso('O desenho passou de 400 mil elementos e foi cortado. Divida o arquivo em partes para converter tudo.', true);
+    const marcadas = est.dados.camadas.filter(c => est.ligadas.has(c.nome)), qtd = marcadas.reduce((t, c) => t + c.total, 0);
+    if (est.dados.interrompido) aviso('O desenho tem blocos dentro de blocos que passam de 30 milhões de peças, e a leitura parou aí. Marque “Cada bloco vira um ponto” para converter tudo.', true);
+    if (est.dados.cortado) aviso(`Desenho muito grande: a tela mostra só uma parte, mas o download leva todos os ${num(qtd)} elementos marcados.`);
+    if (qtd > 150000) {
+      const pesadas = [...marcadas].sort((a, b) => b.total - a.total).slice(0, 3).map(c => `${c.nome} (${num(c.total)})`).join(', ');
+      aviso(`O Google Earth costuma travar com tantos elementos. Desmarque o que não precisa, começando pelas camadas mais pesadas: ${pesadas}.` + ($('blocos').checked ? '' : ' Transformar cada bloco em um ponto também ajuda.'));
+    }
     if (s.longe.length) aviso(`${num(s.longe.length)} elemento(s) muito longe do restante do desenho ${$('longe').checked ? 'ficarão de fora' : 'serão incluídos'}.`);
 
     proj = null; let msg = '', centro = null;
-    const f = escolhidas();
+    const f = est.visiveis = escolhidas();
     try {
       proj = montarProjecao();
       const b = C.limites(f.length ? f : est.perto), [lon, lat] = proj([(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]);
@@ -144,14 +175,14 @@
       if ($('usa2').checked && modo === 'local') L.append(`Escala ${proj.escala.toPrecision(5).replace('.', ',')} m por unidade, rotação ${proj.rotacao.toFixed(2).replace('.', ',')}°. `);
       L.append(Object.assign(document.createElement('a'), { href: 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(c), target: '_blank', rel: 'noopener', textContent: 'Conferir no Google Maps' }));
     }
-    $('resumo').textContent = msg ? 'Falta definir onde fica no mapa.' : f.length ? `${num(f.length)} elementos em ${num(new Set(f.map(x => x.camada)).size)} camadas.` : 'Marque ao menos uma camada.';
+    $('resumo').textContent = msg ? 'Falta definir onde fica no mapa.' : f.length ? `${num(est.dados.grande ? qtd : f.length)} elementos em ${num(marcadas.length)} camada(s).` : 'Marque ao menos uma camada.';
     $('baixar').disabled = $('baixarkmz').disabled = !proj || !f.length;
     pintar();
   }
 
   // ---------- Desenho ----------
   function enquadrar() {
-    const f = est.dados && escolhidas(); if (!f) return;
+    const f = est.dados && est.visiveis; if (!f) return;
     const b = C.limites(f.length ? f : est.dados.feicoes), w = tela.clientWidth, h = tela.clientHeight;
     vista.x = (b[0] + b[2]) / 2; vista.y = (b[1] + b[3]) / 2;
     vista.k = Math.min(w / ((b[2] - b[0]) || 1), h / ((b[3] - b[1]) || 1)) * 0.8 || 1; pintar();
@@ -159,13 +190,15 @@
   const paraTela = p => [(p[0] - vista.x) * vista.k + tela.clientWidth / 2, tela.clientHeight / 2 - (p[1] - vista.y) * vista.k];
   const paraDesenho = (x, y) => [(x - tela.clientWidth / 2) / vista.k + vista.x, (tela.clientHeight / 2 - y) / vista.k + vista.y];
   function pintar() { if (!desenhar) desenhar = requestAnimationFrame(() => { desenhar = 0; quadro(); }); }
+  let parou = 0;
+  function mexendo() { clearTimeout(parou); parou = setTimeout(() => { parou = 0; pintar(); }, 180); pintar(); }
   function quadro() {
     const r = Math.min(2, devicePixelRatio || 1), w = tela.clientWidth, h = tela.clientHeight;
     if (tela.width !== Math.round(w * r) || tela.height !== Math.round(h * r)) { tela.width = Math.round(w * r); tela.height = Math.round(h * r); }
     ctx.setTransform(r, 0, 0, r, 0, 0); ctx.clearRect(0, 0, w, h);
     if (!est.dados) return;
-    const cores = new Map(), fs = escolhidas(), preencher = $('preencher').checked;
-    for (const f of fs) { if (!cores.has(f.cor)) cores.set(f.cor, []); cores.get(f.cor).push(f); }
+    const cores = new Map(), passo = parou ? Math.ceil(est.visiveis.length / 40000) : 1, preencher = $('preencher').checked;
+    for (let i = 0; i < est.visiveis.length; i += passo) { const f = est.visiveis[i]; if (!cores.has(f.cor)) cores.set(f.cor, []); cores.get(f.cor).push(f); }
     ctx.lineWidth = 1.4; ctx.lineJoin = 'round'; ctx.font = '13px system-ui, sans-serif';
     const traco = g => g.forEach((p, i) => { const q = paraTela(p); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); });
     let nomes = 0;
@@ -184,10 +217,10 @@
       ctx.strokeStyle = ctx.fillStyle = '#ffe600'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.moveTo(x - 14, y); ctx.lineTo(x + 14, y); ctx.moveTo(x, y - 14); ctx.lineTo(x, y + 14); ctx.stroke(); ctx.fillText('Ponto ' + i, x + 14, y - 10);
     }
   }
-  function zoom(f, x = tela.clientWidth / 2, y = tela.clientHeight / 2) { const a = paraDesenho(x, y); vista.k *= f; const b = paraDesenho(x, y); vista.x += a[0] - b[0]; vista.y += a[1] - b[1]; pintar(); }
+  function zoom(f, x = tela.clientWidth / 2, y = tela.clientHeight / 2) { const a = paraDesenho(x, y); vista.k *= f; const b = paraDesenho(x, y); vista.x += a[0] - b[0]; vista.y += a[1] - b[1]; mexendo(); }
   function vertice(x, y) { // gruda no vértice mais próximo, até 16 px
     let m = 16, r = paraDesenho(x, y);
-    for (const f of escolhidas()) for (const g of f.aneis || [f.pts]) for (const p of g) { const q = paraTela(p), d = Math.hypot(q[0] - x, q[1] - y); if (d < m) { m = d; r = p; } }
+    for (const f of est.visiveis) for (const g of f.aneis || [f.pts]) for (const p of g) { const q = paraTela(p), d = Math.hypot(q[0] - x, q[1] - y); if (d < m) { m = d; r = p; } }
     return r;
   }
   const dedos = new Map(); let andou = 0;
@@ -199,7 +232,7 @@
     const a = dedos.get(e.pointerId); if (!a) return;
     if (dedos.size === 1) { vista.x -= (p[0] - a[0]) / vista.k; vista.y += (p[1] - a[1]) / vista.k; andou += Math.hypot(p[0] - a[0], p[1] - a[1]); }
     else { const o = [...dedos].find(([i]) => i !== e.pointerId)[1], d0 = Math.hypot(a[0] - o[0], a[1] - o[1]), d1 = Math.hypot(p[0] - o[0], p[1] - o[1]); andou += 99; if (d0 && d1) zoom(d1 / d0, o[0], o[1]); }
-    dedos.set(e.pointerId, p); pintar();
+    dedos.set(e.pointerId, p); mexendo();
   };
   tela.onpointerup = tela.onpointercancel = e => {
     const p = local(e), unico = dedos.size === 1; dedos.delete(e.pointerId);
@@ -215,21 +248,31 @@
   // ---------- Download ----------
   const tabela = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n; });
   async function compactar(nome, blob) { // zip com um único arquivo; um KMZ é exatamente isso
-    const cru = new Uint8Array(await blob.arrayBuffer()); let crc = ~0;
-    for (const b of cru) crc = tabela[(crc ^ b) & 255] ^ (crc >>> 8);
+    let crc = ~0; // aos poucos, para não carregar um KML enorme inteiro na memória
+    const somar = new TransformStream({ transform(b, c) { for (let i = 0; i < b.length; i++) crc = tabela[(crc ^ b[i]) & 255] ^ (crc >>> 8); c.enqueue(b); } });
+    const comp = await new Response(blob.stream().pipeThrough(somar).pipeThrough(new CompressionStream('deflate-raw'))).blob();
     crc = ~crc >>> 0;
-    const comp = new Uint8Array(await new Response(new Blob([cru]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
     const n = new TextEncoder().encode(nome);
     const cab = central => { const v = new DataView(new ArrayBuffer(central ? 46 : 30)); let o = 0; const u2 = x => { v.setUint16(o, x, true); o += 2; }, u4 = x => { v.setUint32(o, x, true); o += 4; };
-      u4(central ? 0x02014b50 : 0x04034b50); if (central) u2(20); u2(20); u2(0x800); u2(8); u2(0); u2(0x21); u4(crc); u4(comp.length); u4(cru.length); u2(n.length); u2(0); if (central) { u2(0); u2(0); u2(0); u4(0); u4(0); } return v.buffer; };
-    const fim = new DataView(new ArrayBuffer(22)); fim.setUint32(0, 0x06054b50, true); fim.setUint16(8, 1, true); fim.setUint16(10, 1, true); fim.setUint32(12, 46 + n.length, true); fim.setUint32(16, 30 + n.length + comp.length, true);
+      u4(central ? 0x02014b50 : 0x04034b50); if (central) u2(20); u2(20); u2(0x800); u2(8); u2(0); u2(0x21); u4(crc); u4(comp.size); u4(blob.size); u2(n.length); u2(0); if (central) { u2(0); u2(0); u2(0); u4(0); u4(0); } return v.buffer; };
+    const fim = new DataView(new ArrayBuffer(22)); fim.setUint32(0, 0x06054b50, true); fim.setUint16(8, 1, true); fim.setUint16(10, 1, true); fim.setUint32(12, 46 + n.length, true); fim.setUint32(16, 30 + n.length + comp.size, true);
     return new Blob([cab(false), n, comp, cab(true), n, fim.buffer], { type: 'application/vnd.google-earth.kmz' });
   }
   async function baixar(kmz) {
     const botoes = [$('baixar'), $('baixarkmz')]; botoes.forEach(b => { b.disabled = true; });
-    $('resumo').textContent = 'Gerando o arquivo…'; await respirar();
+    $('resumo').textContent = est.dados.grande ? 'Gerando o arquivo. Pode levar alguns minutos e a tela para de responder…' : 'Gerando o arquivo…'; await respirar();
     try {
-      const r = C.gerarKML(escolhidas(), proj, { nome: est.nome, comAltitude: $('altitude').checked, preencher: $('preencher').checked, espessura: +$('espessura').value });
+      const opcoes = { nome: est.nome, comAltitude: $('altitude').checked, preencher: $('preencher').checked, espessura: +$('espessura').value, Blob };
+      let r;
+      if (est.dados.grande) {
+        const k = C.criarKML(proj, opcoes), semTexto = !$('textos').checked, perto = $('longe').checked, [cx, cy] = est.centro;
+        C.extrair(est.db, { blocosComoPontos: $('blocos').checked, camadas: est.ligadas, emitir: f => {
+          if (semTexto && f.tipo === 'texto') return;
+          const p = C.pontoDe(f); if (perto && Math.hypot(p[0] - cx, p[1] - cy) > est.raio) return;
+          k.add(f);
+        } });
+        r = k.fim();
+      } else r = C.gerarKML(est.visiveis, proj, opcoes);
       if (!r.total) throw new Error('Nenhum elemento caiu dentro do mapa. Confira o fuso e a unidade.');
       const base = est.nome.replace(/[\\/:*?"<>|]/g, '_') || 'desenho', kml = new Blob(r.partes, { type: 'application/vnd.google-earth.kml+xml' });
       let nome = base + (kmz ? '.kmz' : '.kml'), blob = kmz ? await compactar(base + '.kml', kml) : kml;
@@ -248,12 +291,12 @@
   for (const i of ['proj4', 'xy1', 'xy2', 'll1', 'll2', 'rotacao']) $(i).addEventListener('input', atualizar);
   $('blocos').onchange = () => {
     if (!est.db) return; const antes = new Set(est.dados.camadas.map(c => c.nome));
-    est.dados = C.extrair(est.db, { blocosComoPontos: $('blocos').checked });
+    est.dados = extrairPrevia(est.db);
     for (const c of est.dados.camadas) if (!antes.has(c.nome) && !c.oculta) est.ligadas.add(c.nome);
-    listarCamadas(); atualizar();
+    listarCamadas(); mudarCamadas();
   };
-  $('todas').onclick = () => { est.dados?.camadas.forEach(c => est.ligadas.add(c.nome)); if (est.dados) listarCamadas(); atualizar(); };
-  $('nenhuma').onclick = () => { est.ligadas.clear(); if (est.dados) listarCamadas(); atualizar(); };
+  $('todas').onclick = () => { est.dados?.camadas.forEach(c => est.ligadas.add(c.nome)); if (est.dados) listarCamadas(); mudarCamadas(); };
+  $('nenhuma').onclick = () => { est.ligadas.clear(); if (est.dados) listarCamadas(); mudarCamadas(); };
   async function receber(f) {
     if (!f || $('arquivo').disabled) return;
     $('avisos').innerHTML = ''; $('legenda').textContent = `Lendo ${f.name}…`;
