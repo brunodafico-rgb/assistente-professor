@@ -174,7 +174,12 @@
     }
     for (const b of db.tables.BLOCK_RECORD.entries) blocos.set(b.name.toUpperCase(), b);
     const modelo = blocos.get('*MODEL_SPACE');
-    const lista = modelo ? modelo.entities : db.entities.filter(e => !e.isInPaperSpace);
+    let lista = modelo ? modelo.entities : db.entities.filter(e => !e.isInPaperSpace), folha = false;
+    if (!lista.length) { // desenho feito direto no layout: usa a folha com mais elementos
+      const f = [...blocos].filter(([n]) => n.startsWith('*PAPER_SPACE')).map(([, b]) => b.entities).sort((a, b) => b.length - a.length)[0];
+      if (f && f.some(e => e.type !== 'VIEWPORT')) { lista = f; folha = true; }
+    }
+    if (db.desconhecidos) ignorados['tipo desconhecido'] = db.desconhecidos;
     const ignorar = t => { ignorados[t] = (ignorados[t] || 0) + 1; };
 
     function por(ctx, f) {
@@ -301,7 +306,7 @@
     }
 
     percorrer(lista, IDENT, null, []);
-    return { feicoes, camadas: [...camadas.values()].filter(c => c.total), ignorados, xrefs: [...xrefs], cortado };
+    return { feicoes, camadas: [...camadas.values()].filter(c => c.total), ignorados, xrefs: [...xrefs], cortado, folha };
   }
 
   // ---------- Medidas ----------

@@ -12,6 +12,10 @@
   const est = { db: null, nome: '', dados: null, perto: [], longe: [], ligadas: new Set(), exemplo: false };
   const tela = $('tela'), ctx = tela.getContext('2d'), vista = { x: 0, y: 0, k: 1 };
   let mira = 0, proj = null, claudeDownloads = null, desenhar = 0;
+  // Diagnóstico: cada etapa fica registrada para a pessoa poder copiar e mandar
+  const diario = [], anotar = t => { diario.push(new Date().toLocaleTimeString('pt-BR') + ' ' + t); };
+  const estado = (t, falha) => { $('estado').textContent = t; $('estado').className = falha ? 'erro' : ''; anotar(t); };
+  addEventListener('error', e => anotar('erro: ' + e.message)); addEventListener('unhandledrejection', e => anotar('erro: ' + (e.reason?.message || e.reason)));
   const num = n => n.toLocaleString('pt-BR');
   const guardar = () => { try { localStorage.dwgkml = JSON.stringify(Object.fromEntries(['fuso', 'hemisferio', 'datum', 'espessura', 'proj4'].map(i => [i, $(i).value]))); } catch {} };
 
@@ -27,9 +31,9 @@
   const respirar = () => new Promise(r => setTimeout(r, 40));
 
   async function abrir(buffer, nome, exemplo) {
-    $('legenda').textContent = `Lendo ${nome}…`; await respirar();
+    $('legenda').textContent = `Lendo ${nome}…`; estado(`Lendo ${nome}${buffer.byteLength > 5e6 ? '. Arquivo grande: pode levar um minuto e a tela para de responder' : ''}…`); await respirar();
     const cab = new TextDecoder('latin1').decode(new Uint8Array(buffer, 0, Math.min(6, buffer.byteLength)));
-    const dxf = !/^AC\d{4}/.test(cab);
+    const dxf = !/^(AC|MC)\d/.test(cab);
     const detalhe = `${dxf ? 'DXF' : 'versão ' + cab}, ${num(Math.ceil(buffer.byteLength / 1000))} KB`;
     try {
       if (dxf && !/\.dxf$/i.test(nome)) throw new Error(/^PK/.test(cab) ? 'Este arquivo é um .zip. Extraia o DWG de dentro dele e abra de novo.' : `“${nome}” não é um DWG: o conteúdo não começa com a marca do AutoCAD. Confira se é o arquivo certo.`);
@@ -49,9 +53,11 @@
       $('unidade').value = tipo === 'utm-mm' ? '0.001' : tipo === 'utm-cm' ? '0.01' : tipo === 'local' ? ({ 1: '0.0254', 2: '0.3048', 4: '0.001', 5: '0.01', 7: '1000' }[db.header?.INSUNITS] || '1') : '1';
       if (exemplo) { $('fuso').value = '23'; $('hemisferio').value = 'S'; $('datum').value = 'sirgas'; }
       listarCamadas(); atualizar(); enquadrar();
+      estado(exemplo ? 'Pronto. Escolha o seu arquivo; na tela está um exemplo.' : `${nome} aberto: ${num(dados.feicoes.length)} elementos.` + (proj ? '' : ' Agora informe abaixo onde ele fica no mapa.'));
+      anotar(detalhe + ', coordenadas ' + tipo);
     } catch (e) {
       $('legenda').textContent = est.dados ? titulo() : 'Nenhum desenho aberto';
-      $('avisos').innerHTML = ''; aviso(e.message, true);
+      $('avisos').innerHTML = ''; aviso(e.message, true); estado(`${nome} não abriu.` + (est.dados ? ' O desenho na tela ainda é o anterior.' : ''), true); anotar(detalhe + ': ' + e.message);
     }
   }
   const titulo = () => est.exemplo ? 'Desenho de exemplo (fazenda fictícia)' : est.nome;
@@ -119,6 +125,7 @@
     const ig = Object.entries(est.dados.ignorados);
     if (ig.length) aviso('Não convertidos: ' + ig.map(([t, n]) => `${num(n)} ${NOMES[t] || t}`).join(', ') + '.');
     if (est.dados.xrefs.length) aviso('O desenho depende de arquivos externos (XREF) que não vêm dentro dele: ' + est.dados.xrefs.join(', ') + '. Converta-os separadamente.');
+    if (est.dados.folha) aviso('O espaço Model está vazio. Estou usando o desenho do layout (folha), que normalmente não tem coordenadas reais.');
     if (est.dados.cortado) aviso('O desenho passou de 400 mil elementos e foi cortado. Divida o arquivo em partes para converter tudo.', true);
     if (s.longe.length) aviso(`${num(s.longe.length)} elemento(s) muito longe do restante do desenho ${$('longe').checked ? 'ficarão de fora' : 'serão incluídos'}.`);
 
@@ -250,9 +257,9 @@
   async function receber(f) {
     if (!f || $('arquivo').disabled) return;
     $('avisos').innerHTML = ''; $('legenda').textContent = `Lendo ${f.name}…`;
-    let b;
+    let b; estado(`Recebendo ${f.name}…`); await respirar();
     try { b = await f.arrayBuffer(); if (!b.byteLength) throw new Error('vazio'); } catch (e) {
-      console.error(e); $('legenda').textContent = titulo();
+      console.error(e); $('legenda').textContent = titulo(); estado(`${f.name} não abriu.`, true); anotar('leitura: ' + e.message);
       return aviso(`O aparelho não entregou o conteúdo de “${f.name}”. Se ele está no Google Drive, OneDrive, iCloud ou WhatsApp, salve-o antes na memória do aparelho e abra de lá.`, true);
     }
     await abrir(b, f.name, false);
@@ -263,6 +270,10 @@
   addEventListener('dragleave', e => { if (!e.relatedTarget) $('palco').classList.remove('solta'); });
   addEventListener('drop', e => { e.preventDefault(); $('palco').classList.remove('solta'); receber(e.dataTransfer.files[0]); });
 
+  $('copiar').onclick = async () => {
+    const t = [navigator.userAgent, 'memória ' + (navigator.deviceMemory || '?') + ' GB', ...diario].join('\n');
+    try { await navigator.clipboard.writeText(t); $('copiar').textContent = 'Copiado. Cole na conversa'; } catch { const p = document.createElement('textarea'); p.value = t; p.rows = 8; p.readOnly = true; p.style.width = '100%'; $('copiar').replaceWith(p); p.select(); }
+  };
   self.claude?.use?.('downloads').then(d => { if (d) { claudeDownloads = d; $('baixar').textContent = 'Baixar KML (em .zip)'; $('baixarkmz').hidden = true; } }).catch(() => {});
 
   (async () => {
@@ -270,6 +281,6 @@
       if (!self.DecompressionStream) throw new Error('Este navegador é antigo demais. Atualize-o ou use o Chrome, Edge, Firefox ou Safari recentes.');
       await respirar(); await self.MotorDWG.iniciar(await bytesWasm()); $('arquivo').disabled = false; $('abrir').classList.remove('espera');
       await abrir(Uint8Array.from(atob(self.EXEMPLO_DWG), c => c.charCodeAt(0)).buffer, 'exemplo.dwg', true);
-    } catch (e) { console.error(e); $('legenda').textContent = 'O leitor de DWG não abriu'; aviso('O leitor não iniciou neste aparelho. Atualize o navegador ou use o computador. Erro: ' + e.message, true); }
+    } catch (e) { console.error(e); $('legenda').textContent = 'O leitor de DWG não abriu'; estado('O leitor não iniciou.', true); anotar(e.message); aviso('O leitor não iniciou neste aparelho. Atualize o navegador ou use o computador. Erro: ' + e.message, true); }
   })();
 }

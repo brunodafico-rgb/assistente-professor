@@ -43,6 +43,7 @@ input[type=checkbox]{width:20px;height:20px;flex:none;margin:0;accent-color:ligh
 fieldset{border:0;padding:0;margin:14px 0 0}legend{font-weight:600;font-size:15px;padding:0}
 #saida{position:sticky;bottom:0;margin:auto -24px 0;padding:14px 24px 18px;background:var(--bg);border-top:1px solid var(--linha);display:grid;gap:8px}
 #baixar{background:var(--sinal);color:#111;font-weight:600;min-height:52px;font-size:18px}
+#estado{margin-top:10px;font-weight:600;overflow-wrap:anywhere}#copiar{margin-top:10px}
 #avisos{display:grid;gap:8px;font-size:14px;margin:12px 0 0;padding:0;list-style:none}
 #avisos:empty{display:none}#avisos li{border-top:1px solid var(--linha);padding-top:8px}
 @media(max-width:680px){html,body{height:auto}main{display:block}#palco{height:46vh;min-height:280px}#painel{padding:20px 16px 0}#saida{margin-inline:-16px;padding-inline:16px}#camadas{max-height:none}}
@@ -62,7 +63,9 @@ fieldset{border:0;padding:0;margin:14px 0 0}legend{font-weight:600;font-size:15p
       <h1>Conversor DWG para KML</h1>
       <p class="nota">O arquivo é lido aqui mesmo, no seu aparelho. Nada é enviado pela internet.</p>
       <div id="abrir" class="espera"><span aria-hidden="true">Abrir arquivo DWG ou DXF</span><input id="arquivo" type="file" disabled aria-label="Abrir arquivo DWG ou DXF"></div>
+      <p id="estado" role="status">Preparando o leitor…</p>
       <ul id="avisos"></ul>
+      <button id="copiar">Copiar diagnóstico</button>
     </header>
 
     <section>

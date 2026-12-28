@@ -11,5 +11,5 @@ export function ler(buffer, dxf) {
   const p = lib.dwg_read_data(buffer, dxf ? Dwg_File_Type.DXF : Dwg_File_Type.DWG);
   if (p == null) throw new Error('arquivo ilegível');
   // no LibreDWG, códigos a partir de 128 são erros críticos: parte do arquivo não foi lida
-  try { return Object.assign(lib.convert(p), { leituraParcial: erro >= 128 }); } finally { lib.dwg_free(p); }
+  try { const { database, stats } = lib.convertEx(p); return Object.assign(database, { leituraParcial: erro >= 128, desconhecidos: stats.unknownEntityCount }); } finally { lib.dwg_free(p); }
 }
